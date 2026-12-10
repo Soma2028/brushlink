@@ -85,6 +85,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         </div>
         <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" hidden />
         <button type="button" id="sampleButton" class="secondary-button" disabled>サンプルデータで試す</button>
+        <div class="loaded-actions">
+          <button type="button" id="openOther" class="ghost-button small">別のファイルを開く</button>
+          <span class="muted">画面のどこにドロップしても読み込めます</span>
+        </div>
         <div id="uploadStatus" class="status"></div>
         <details id="previewDetails" hidden>
           <summary>ヘッダ行と列の型を確認・変更</summary>
@@ -150,14 +154,16 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
           <div class="count-bar-population" id="populationBar"></div>
           <div class="count-bar-selected" id="selectedBar"></div>
         </div>
-        <div id="conditionChips" class="chips"></div>
+        <div class="summary-foot">
+          <div id="conditionChips" class="chips"></div>
+          <span id="chipsPlaceholder" class="chips-placeholder">グラフをドラッグ・クリックすると、選んだ条件がここに並びます</span>
+          <button type="button" id="topInsight" class="top-insight" hidden></button>
+        </div>
       </section>
-
-      <section id="insightCard" class="card insight-card" hidden aria-live="polite"></section>
 
       <section id="chart-card" class="card" hidden>
         <div class="card-head">
-          <h2>グラフ</h2>
+          <h2>グラフ ${helpTip('数値の軸はドラッグで範囲を、カテゴリの軸はクリックで選択します。どのグラフで選んでも、他のグラフと数値が連動します。灰色は選択外、色付きが選択中。各グラフの X・Y を変えると、その列で描けるグラフだけが「種類」に並びます。')}</h2>
           <div class="card-actions">
             <span id="chartStatus" class="status muted"></span>
             <button type="button" id="addChart" class="primary-button small">＋ グラフを追加</button>
@@ -165,11 +171,6 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
             <button type="button" id="exportSvg" class="ghost-button small">SVG で保存</button>
           </div>
         </div>
-        <p class="hint">
-          数値の軸はドラッグで範囲を、カテゴリの軸はクリックで選択します。どのグラフで選んでも、
-          他のグラフと数値が連動します。灰色は選択外、色付きが選択中。各グラフの X・Y を変えると、
-          その列で描けるグラフだけが「種類」に並びます。
-        </p>
         <div class="plots-wrap">
           <div id="coachMark" class="coach-mark" hidden>
             <span class="coach-hand" aria-hidden="true">👆</span>
@@ -178,6 +179,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
           <div id="plots" class="chart-grid"></div>
         </div>
       </section>
+
+      <section id="insightCard" class="card insight-card" hidden aria-live="polite"></section>
 
       <section id="detail-card" class="card" hidden>
         <div class="tabs" role="tablist" aria-label="詳細">
@@ -218,7 +221,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <li><strong>データを読み込む</strong> — CSV / Excel をドロップ。見出し行は自動で判定し、外れていたら「ヘッダ行と列の型を確認・変更」から選び直せます。</li>
         <li><strong>グラフで選ぶ</strong> — 散布図は四角く、ヒストグラム・折れ線は横にドラッグ。棒グラフ・誤差棒はカテゴリをクリック（Shift で複数）。何もない所をクリックするか Esc キーで解除。</li>
         <li><strong>グラフを増やす</strong> — 「＋ グラフを追加」で並べられます。各グラフの X・Y を選ぶと、その組み合わせで描けるグラフだけが「種類」に出ます。</li>
-        <li><strong>違いを読む</strong> — 上の要約、下の「統計量」「カテゴリ構成」、機械学習のタブで、選んだ行と残りの行を比べます。</li>
+        <li><strong>違いを読む</strong> — 上部のバーの「いちばんの違い」、グラフの下の要約と「統計量」「カテゴリ構成」、機械学習のタブで、選んだ行と残りの行を比べます。選んだ条件はバーのチップの × で1つずつ外せます。</li>
         <li><strong>図を保存</strong> — 「PNG で保存」で、条件の注記つきの図を書き出せます。</li>
       </ol>
       <h3>用語</h3>
@@ -270,6 +273,10 @@ const populationBarEl = $<HTMLDivElement>('#populationBar');
 const selectedBarEl = $<HTMLDivElement>('#selectedBar');
 const clearSelectionEl = $<HTMLButtonElement>('#clearSelection');
 const conditionChipsEl = $<HTMLDivElement>('#conditionChips');
+const chipsPlaceholderEl = $<HTMLSpanElement>('#chipsPlaceholder');
+const topInsightEl = $<HTMLButtonElement>('#topInsight');
+const uploadSectionEl = $<HTMLElement>('#upload-section');
+const openOtherEl = $<HTMLButtonElement>('#openOther');
 const insightCardEl = $<HTMLElement>('#insightCard');
 const chartCardEl = $<HTMLElement>('#chart-card');
 const chartStatusEl = $<HTMLSpanElement>('#chartStatus');
@@ -437,10 +444,16 @@ function fieldName(field: unknown): string | null {
  * 範囲の値は interactor（intervalX / intervalXY）が節に持たせる value から、
  * クリックで選んだカテゴリは toggle の節の value（選んだ値の組の配列）から読む。
  */
-function describeBrush($brush: Selection): { cols: Set<string>; texts: string[] } {
+function describeBrush($brush: Selection): {
+  cols: Set<string>;
+  texts: string[];
+  parts: { clause: SelectionClause; text: string }[];
+} {
   const cols = new Set<string>();
   const texts: string[] = [];
+  const parts: { clause: SelectionClause; text: string }[] = [];
   for (const clause of brushClauses($brush)) {
+    const before = texts.length;
     const src = clause.source as { field?: unknown; xfield?: unknown; yfield?: unknown; fields?: unknown[] };
     const value = clause.value as unknown;
     const range = (name: string | null, v: unknown) => {
@@ -464,8 +477,10 @@ function describeBrush($brush: Selection): { cols: Set<string>; texts: string[] 
     } else {
       range(fieldName(src.field), value);
     }
+    // 散布図の範囲は X・Y の2文になるが、解除は節（グラフ1枚の選択）単位なので1枚のチップにまとめる
+    if (texts.length > before) parts.push({ clause, text: texts.slice(before).join('、') });
   }
-  return { cols, texts };
+  return { cols, texts, parts };
 }
 
 // ---------------------------------------------------------------------------
@@ -611,16 +626,25 @@ async function setupDashboard(db: Coordinator, table: LoadedTable, fileName: str
     renderCounts();
 
     // 条件のチップ（選択・絞り込み）
+    // 選択のチップには × を付け、その1つだけを外せるようにする（全部の解除は「選択を解除」と Esc）
     conditionChipsEl.innerHTML = [
-      ...brush.texts.map((t) => `<span class="chip chip-brush" title="グラフで選んだ範囲・カテゴリ">選択: ${escapeHtml(t)}</span>`),
+      ...brush.parts.map(
+        (p, i) =>
+          `<span class="chip chip-brush" title="グラフで選んだ範囲・カテゴリ">選択: ${escapeHtml(p.text)}<button type="button" class="chip-remove" data-brush-index="${i}" aria-label="この選択を外す" title="この選択を外す">×</button></span>`
+      ),
       ...filterDescriptions.map((t) => `<span class="chip chip-filter" title="絞り込み条件">絞り込み: ${escapeHtml(t)}</span>`),
     ].join('');
+    conditionChipsEl.querySelectorAll<HTMLButtonElement>('[data-brush-index]').forEach((b) => {
+      const part = brush.parts[Number(b.dataset.brushIndex)];
+      b.onclick = () => resetClauses([part.clause]);
+    });
+    chipsPlaceholderEl.hidden = brush.parts.length + filterDescriptions.length > 0;
 
     // 文章要約
     const numericCmp = selecting ? compareNumeric(cols.numericCols, selStats, popStats) : [];
     const catCmp =
       selecting && state.selCats && state.popCats ? compareCategories(cols.catCols, state.selCats, state.popCats) : [];
-    renderInsights(insightCardEl, {
+    const top = renderInsights(insightCardEl, {
       hasSelection: selecting,
       selectedCount: selStats.rows,
       populationCount: popStats.rows,
@@ -629,6 +653,10 @@ async function setupDashboard(db: Coordinator, table: LoadedTable, fileName: str
       brushedCols: brush.cols,
       axisNote: state.axisNote,
     });
+    topInsightEl.hidden = top === null;
+    topInsightEl.textContent = top ? `いちばんの違い: ${top}　詳しく ↓` : '';
+    // 狭い画面では省略されるので、全文を吹き出しで読めるようにする
+    topInsightEl.title = top ? `${top}（クリックで下の要約へ）` : '';
 
     // 統計量
     statsScopeEl.innerHTML = selecting
@@ -711,7 +739,9 @@ async function setupDashboard(db: Coordinator, table: LoadedTable, fileName: str
 
   // ---- 選択の解除 ----
   function clearSelection() {
-    const clauses = brushClauses($brush);
+    resetClauses(brushClauses($brush));
+  }
+  function resetClauses(clauses: SelectionClause[]) {
     if (clauses.length === 0) return;
     for (const cl of clauses) {
       // クリック選択（toggle）は reset を持たず、選んだ値を内部に覚えている。
@@ -722,6 +752,7 @@ async function setupDashboard(db: Coordinator, table: LoadedTable, fileName: str
     $brush.reset(clauses);
   }
   clearSelectionEl.onclick = clearSelection;
+  topInsightEl.onclick = () => insightCardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
   document.onkeydown = (e) => {
     if (e.key === 'Escape' && !helpDialogEl.open) clearSelection();
   };
@@ -945,6 +976,8 @@ function setupUpload(db: Coordinator, duckdb: duckdbWasm.AsyncDuckDB) {
         <table class="mini-table"><thead><tr><th>列名</th><th>DuckDBの型</th></tr></thead><tbody>${columnRows}</tbody></table>
       `;
 
+      // 読み込めたらデータ欄をたたみ、左の列を絞り込みに譲る
+      uploadSectionEl.classList.add('is-loaded');
       await setupDashboard(db, table, currentFileName);
     } catch (e) {
       showError(e);
@@ -992,6 +1025,7 @@ function setupUpload(db: Coordinator, duckdb: duckdbWasm.AsyncDuckDB) {
   welcomeFileEl.addEventListener('click', () => fileInputEl.click());
 
   dropzoneEl.addEventListener('click', () => fileInputEl.click());
+  openOtherEl.addEventListener('click', () => fileInputEl.click());
   dropzoneEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();

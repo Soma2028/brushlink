@@ -67,7 +67,18 @@ async function layerSizes(page: Page, type: string, n = 0): Promise<number[]> {
 /** カテゴリのグラフで、横軸のラベルが label のカテゴリをクリックする。 */
 async function clickCategory(page: Page, type: string, label: string) {
   const c = card(page, type);
+  // 追加したばかりのグラフは、描き終わる前だと svg が無い。また「＋ グラフを追加」は
+  // 新しいカードまで smooth にスクロールするので、動いている最中に位置を測ると
+  // クリックが外れる（要約カードをグラフの下に移してから、たまに起きるようになった）
+  await expect(c.locator('.chart-body > .plot svg').first()).toBeVisible();
   await c.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect
+    .poll(async () => {
+      const a = await c.evaluate((el) => el.getBoundingClientRect().top);
+      await page.waitForTimeout(100);
+      return a === (await c.evaluate((el) => el.getBoundingClientRect().top));
+    })
+    .toBe(true);
   const point = await c.evaluate((el, label) => {
     const svg = el.querySelector('.chart-body > .plot svg')!;
     const plot = (el.querySelector('.chart-body > .plot') as any).value;

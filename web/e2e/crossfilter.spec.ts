@@ -1,7 +1,7 @@
 // クロスフィルタの中核: 読み込み → ドラッグ選択 → 件数・統計・回帰・要約の連動。
 
 import { test, expect } from '@playwright/test';
-import { loadSample, countOf, drag, scatter, histX, waitForSelection, parseCount, card, control, selectedDotCount } from './helpers';
+import { loadSample, countOf, drag, scatter, histX, plotSvg, waitForSelection, parseCount, card, control, selectedDotCount } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await loadSample(page);
@@ -143,4 +143,39 @@ test('ウィンドウの幅を変えると、選択を保ったままチャー�
   const brushRect = scatter(page).locator('rect.selection');
   await expect(brushRect).toBeVisible();
   expect(Number(await brushRect.getAttribute('width'))).toBeGreaterThan(10);
+});
+
+for (const width of [1440, 1024]) test(`選択してもグラフの位置がずれない（幅 ${width}px）`, async ({ page }) => {
+  // 以前は選択すると上の要約カードと条件チップの行が伸び、グラフが下に押し出された。
+  // ドラッグが止まった瞬間（集計の追従）にずれるので、続けて囲み直すと狙いが外れた。
+  // 狭い画面では、選択件数の表示が伸びて「選択を解除」が2行目に落ちることでもずれた
+  // （アプリ内ブラウザの幅 1024px で確認。ヘッドレスは文字幅が違い、折り返しが再現しないことがある）
+  await page.setViewportSize({ width, height: 900 });
+  await page.waitForTimeout(500); // 幅に合わせた描き直し（200ms 待ってから）を済ませる
+  const top = () => page.locator('#chart-card').evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const before = await top();
+  await drag(page, scatter(page), [0.55, 0.45], [0.95, 0.9]);
+  await waitForSelection(page);
+  await expect(page.locator('#insightCard')).toContainText('選んだ');
+  expect(await top()).toBe(before);
+  // いちばん大きな違いは、スクロールしなくても上部のバーに1行で出る
+  await expect(page.locator('#topInsight')).toBeVisible();
+  await expect(page.locator('#topInsight')).toContainText('いちばんの違い');
+});
+
+test('条件のチップの × で、その選択だけを外せる', async ({ page }) => {
+  await drag(page, scatter(page), [0.55, 0.45], [0.95, 0.9]);
+  await waitForSelection(page);
+  await drag(page, plotSvg(page, 'histogram', 1), [0.3, 0.5], [0.7, 0.5]);
+  await expect(page.locator('#conditionChips .chip-brush')).toHaveCount(2);
+
+  // 散布図の選択（X・Y の2条件）は1枚のチップで、× 1回で両方外れる
+  await page.locator('#conditionChips .chip-brush', { hasText: '厚み' }).locator('.chip-remove').click();
+  await expect(page.locator('#conditionChips .chip-brush')).toHaveCount(1);
+  await expect(page.locator('#conditionChips')).not.toContainText('厚み');
+  expect(await countOf(page, 'selectedCount')).toBeGreaterThan(0);
+
+  await page.locator('#conditionChips .chip-remove').click();
+  await expect(page.locator('#selectedCount')).toHaveText('—');
+  await expect(page.locator('#chipsPlaceholder')).toBeVisible();
 });

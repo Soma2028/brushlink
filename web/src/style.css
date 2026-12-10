@@ -819,11 +819,21 @@ body.dragging .welcome {
   padding: 0.75rem 1.1rem 0.7rem;
 }
 
+/* 折り返さない。選択すると「選択中」の数字が伸び、狭い画面では解除ボタンが
+ * 2行目に落ちてバーの高さが変わり、グラフがずれていた */
 .summary-counts {
   display: flex;
   align-items: center;
-  gap: 1.75rem;
-  flex-wrap: wrap;
+  gap: clamp(0.75rem, 2vw, 1.75rem);
+  flex-wrap: nowrap;
+}
+
+/* スマートフォン幅では1行に収まらず横スクロールが出るので、折り返しを許す
+ * （1列表示でグラフが件数バーから離れているので、ずれの影響も小さい） */
+@media (max-width: 640px) {
+  .summary-counts {
+    flex-wrap: wrap;
+  }
 }
 
 .count {
@@ -847,6 +857,7 @@ body.dragging .welcome {
 }
 
 .count-sub {
+  white-space: nowrap;
   font-size: 0.75rem;
   color: var(--muted);
 }
@@ -857,6 +868,8 @@ body.dragging .welcome {
 
 .summary-counts .ghost-button {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .summary-bar.has-selection #clearSelection {
@@ -891,17 +904,76 @@ body.dragging .welcome {
   background: var(--accent);
 }
 
-.chips {
+/*
+ * 条件のチップと「いちばんの違い」の行。高さを固定し、選択の有無で
+ * 件数バーの高さが変わらないようにする（変わると、その下のグラフが
+ * ドラッグ中にマウスの下でずれる）。チップが多いときは横にスクロール
+ */
+.summary-foot {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.chips:not(:empty) {
+  align-items: center;
+  gap: 0.75rem;
+  height: 1.7rem;
   margin-top: 0.55rem;
 }
 
+.chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chips:empty {
+  display: none;
+}
+
+.chips-placeholder {
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chips-placeholder[hidden] {
+  display: none;
+}
+
+.top-insight {
+  margin-left: auto;
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.top-insight:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.top-insight[hidden] {
+  display: none;
+}
+
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.74rem;
   padding: 0.1rem 0.55rem;
   border-radius: 999px;
@@ -909,6 +981,24 @@ body.dragging .welcome {
   background: var(--surface-2);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+}
+
+.chip-remove {
+  margin-right: -0.3rem;
+  padding: 0 0.3rem;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.chip-remove:hover {
+  opacity: 1;
+  background: rgba(37, 99, 235, 0.15);
 }
 
 .chip-brush {
@@ -2033,4 +2123,25 @@ body.dragging .welcome {
 .hc-band:hover {
   stroke: #1c2330;
   stroke-width: 1.5;
+}
+
+/* ---------- 読み込み後のデータ欄 ----------
+ * 読み込めたらドロップ領域をたたみ、左の列を絞り込みに譲る。
+ * 別のファイルはボタンか、画面のどこかへのドロップで開ける */
+.loaded-actions {
+  display: none;
+}
+
+#upload-section.is-loaded #dropzone,
+#upload-section.is-loaded #sampleButton {
+  display: none;
+}
+
+#upload-section.is-loaded .loaded-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+  font-size: 0.74rem;
 }
